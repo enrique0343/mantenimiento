@@ -196,21 +196,18 @@ const oculto = (el) => el.classList.contains('hidden');
 }
 
 // ═══ Formulario público de soporte: equipo opcional ═════════════════════════
+// Categorías mínimas: la prueba cubre la lista de equipos, no la pantalla de entrada.
+const SOPORTE_VARS = { tipos: {}, categorias: { general: [], biomedico: [], tecnologia: [] }, categoriaPorArea: {} };
 const htmlSoporte = (area = '') => {
   const tipo = ['biomedico', 'tecnologia'].includes(area) ? area : area ? 'general' : '';
   return `
   <div id="successBox" class="hidden"><div id="trackToken"></div><span id="slaInfo"></span></div>
-  <div id="formBox"><form id="form">
+  <section id="pasoEleccion" ${tipo ? 'hidden' : ''}></section>
+  <div id="formBox" ${tipo ? '' : 'hidden'}><form id="form">
     <input id="solicitanteNombre" value="Ana Pérez"><input id="solicitanteEmail" value="ana@example.invalid"><input id="solicitanteTelefono" value="">
-    <select id="tipoReporte" required><option value="">— Selecciona una opción —</option>
-      <option value="general" ${tipo === 'general' ? 'selected' : ''}>General</option>
-      <option value="biomedico" ${tipo === 'biomedico' ? 'selected' : ''}>Biomédico</option>
-      <option value="tecnologia" ${tipo === 'tecnologia' ? 'selected' : ''}>Tecnología</option></select>
+    <input type="hidden" id="tipoReporte" value="${tipo}">
     <input type="hidden" id="rubro" value="${area}">
-    <div id="rubroGeneralBox" ${tipo !== 'general' ? 'hidden' : ''}><select id="rubroGeneral">
-      <option value="">— No estoy seguro —</option><option value="aires" ${area === 'aires' ? 'selected' : ''}>Aire acondicionado</option>
-      <option value="infraestructura" ${area === 'infraestructura' ? 'selected' : ''}>Infraestructura</option>
-      <option value="equipo_general" ${area === 'equipo_general' ? 'selected' : ''}>Equipos generales</option></select></div>
+    <div id="categoriaBox"><select id="categoria" data-inicial=""><option value="">— No estoy seguro —</option></select></div>
     <select id="prioridad"><option value="baja">Baja</option><option value="media" selected>Media</option><option value="alta">Alta</option><option value="urgente">Urgente (paro / riesgo)</option></select>
     <input id="asunto" value="Monitor sin imagen"><textarea id="descripcion">La pantalla quedó en negro</textarea>
     <select id="sucursalId"><option value="">—</option><option value="1">Sede</option></select>
@@ -233,7 +230,7 @@ const htmlSoporte = (area = '') => {
     }
     return alEnviar(url, opciones);
   };
-  const p = pagina(htmlSoporte(), codigo, { ubJson, equipoInicial: null }, { url: 'https://local.test/soporte', red });
+  const p = pagina(htmlSoporte(), codigo, { ubJson, equipoInicial: null, ...SOPORTE_VARS }, { url: 'https://local.test/soporte', red });
   cambiar(p, 'sucursalId', '1');
   es(oculto(p.$('activoBox')), true, 'sin ubicación no hay equipo');
   cambiar(p, 'ubicacionId', '10');
@@ -267,7 +264,7 @@ const htmlSoporte = (area = '') => {
   es([JSON.parse(envio.opciones.body).activoId, JSON.parse(envio.opciones.body).rubro, JSON.parse(envio.opciones.body).prioridad],
     [901, 'biomedico', 'urgente'], 'el ticket conserva equipo, área biomédica y urgencia');
   es([p.$('err').textContent, oculto(p.$('err')), p.$('btnSubmit').disabled, p.$('btnSubmit').textContent],
-    ['No pudimos enviar tu solicitud: revisa tu conexión e inténtalo de nuevo. Lo que escribiste sigue aquí.', false, false, 'Enviar solicitud'], 'sin red: aviso y botón libre');
+    ['No pudimos enviar su solicitud. Revise su conexión e inténtelo de nuevo; lo que escribió se conserva.', false, false, 'Enviar solicitud'], 'sin red: aviso y botón libre');
   es([p.$('descripcion').value, p.$('activoId').value], ['La pantalla quedó en negro', '901'], 'lo escrito sigue');
   alEnviar = async () => respuesta(400, { error: 'Ese equipo está dado de baja. Quita la selección y descríbelo en la descripción.' });
   p.$('form').dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }));
@@ -284,7 +281,7 @@ const htmlSoporte = (area = '') => {
   // Un enlace biomédico preselecciona, pero permite cambiar el destinatario del reporte.
   const codigo = await scriptDe('src/pages/soporte/index.astro', 'activoId');
   let falla = false;
-  const p = pagina(htmlSoporte('biomedico'), codigo, { equipoInicial: null, ubJson: JSON.stringify([{ id: 10, nombre: 'UCI', sucursalId: 1, tipo: 'area' }]) }, {
+  const p = pagina(htmlSoporte('biomedico'), codigo, { equipoInicial: null, ...SOPORTE_VARS, ubJson: JSON.stringify([{ id: 10, nombre: 'UCI', sucursalId: 1, tipo: 'area' }]) }, {
     url: 'https://local.test/soporte?area=biomedico',
     red: async (url) => (falla ? sinRed() : respuesta(200, { equipos: url.includes('espacio=biomedico')
       ? [{ id: 901, codigo: 'BIO-901', nombre: 'Monitor', area: 'biomedico' }]

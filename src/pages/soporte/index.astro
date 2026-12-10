@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { sucursales, ubicaciones, empresa } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { parseArea } from "@/lib/areas";
+import { CATEGORIAS_SOPORTE, CATEGORIA_POR_AREA, TIPOS_SOPORTE, TIPOS_SOPORTE_ORDEN } from "@/lib/soporte-categorias";
 export const prerender = false;
 
 const db = getDb(Astro);
@@ -30,7 +31,10 @@ const ubRows = await db.select({ id: ubicaciones.id, nombre: ubicaciones.nombre,
   .from(ubicaciones).where(eq(ubicaciones.activa, true)).orderBy(ubicaciones.nombre);
 const ubJson = JSON.stringify(ubRows);
 const tipoReporte = area === "biomedico" || area === "tecnologia" ? area : area ? "general" : "";
-const areaGeneral = tipoReporte === "general" ? area : "";
+// Sin tipo conocido, la persona elige primero entre las tres opciones de entrada.
+const pasoInicial = tipoReporte ? "formulario" : "eleccion";
+const tipoInfo = tipoReporte ? TIPOS_SOPORTE[tipoReporte] : null;
+const categoriaInicial = tipoReporte === "general" && area ? (CATEGORIA_POR_AREA[area] ?? "") : "";
 ---
 
 <!doctype html>
@@ -47,56 +51,76 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           ? <img src="/api/empresa/logo" alt={emp?.nombre ?? "Logo"} class="h-10 w-auto max-w-[200px] object-contain" />
           : <h1 class="text-lg font-bold text-brand-600">{emp?.nombre ?? "Soporte"}</h1>
         }
-        <a href="/soporte/track" class="text-sm text-brand-700 hover:underline">¿Ya enviaste un ticket? Consultar estado →</a>
+        <a href="/soporte/track" class="text-sm text-brand-700 hover:underline">¿Ya envió una solicitud? Consultar estado →</a>
       </div>
     </header>
 
     <main class="mx-auto max-w-3xl px-4 py-10">
       <div id="successBox" class="hidden card border-l-4 border-emerald-500 p-5">
         <h2 class="text-xl font-semibold text-emerald-700">✓ Ticket creado</h2>
-        <p class="mt-2 text-sm text-slate-700">Tu solicitud fue recibida. Guarda este código de seguimiento:</p>
+        <p class="mt-2 text-sm text-slate-700">Su solicitud fue recibida. Guarde este código de seguimiento:</p>
         <div class="mt-3 rounded-lg bg-slate-900 p-4 text-center font-mono text-2xl text-emerald-300" id="trackToken"></div>
-        <p class="mt-3 text-sm text-slate-600">Puedes consultar el estado en cualquier momento en <a href="/soporte/track" class="text-brand-700 hover:underline">/soporte/track</a></p>
+        <p class="mt-3 text-sm text-slate-600">Puede consultar el estado en cualquier momento en <a href="/soporte/track" class="text-brand-700 hover:underline">/soporte/track</a></p>
         <p class="mt-1 text-xs text-slate-500">Tiempo de respuesta estimado: <span id="slaInfo"></span></p>
       </div>
 
-      <div id="formBox">
-        <h2 class="text-2xl font-bold">Reportar un problema</h2>
-        <p class="mt-1 text-sm text-slate-600">Un solo formulario para General, Biomédico y Tecnología. Elige dónde crees que corresponde el problema; el equipo que lo reciba podrá derivarlo si hace falta.</p>
+      <section id="pasoEleccion" hidden={pasoInicial !== "eleccion"} aria-labelledby="eleccionTitulo">
+        <h2 id="eleccionTitulo" class="text-2xl font-bold">¿En qué podemos ayudarle?</h2>
+        <p class="mt-1 text-sm text-slate-600">Seleccione el tipo de problema. Le mostraremos el formulario que corresponde y su solicitud llegará directamente al equipo responsable.</p>
+        <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3" role="list">
+          {TIPOS_SOPORTE_ORDEN.map((key) => {
+            const t = TIPOS_SOPORTE[key];
+            return (
+              <button type="button" role="listitem" data-tipo-opcion={key}
+                class="group flex h-full flex-col rounded-xl border-2 border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                style={`--tipo-color:${t.color}`}>
+                <span class="flex h-12 w-12 items-center justify-center rounded-full text-2xl text-white" style={`background:${t.color}`} aria-hidden="true">{t.icono}</span>
+                <span class="mt-4 text-lg font-semibold text-slate-900">{t.titulo}</span>
+                <span class="mt-1 text-sm text-slate-600">{t.descripcion}</span>
+                <span class="mt-3 text-xs text-slate-500">{t.ejemplos}</span>
+                <span class="mt-auto pt-4 text-sm font-medium" style={`color:${t.color}`}>Continuar →</span>
+              </button>
+            );
+          })}
+        </div>
+        <p class="mt-6 text-xs text-slate-500">Si no está seguro, elija la opción más cercana. El equipo que reciba su solicitud podrá trasladarla al área correcta sin que pierda su lugar en la atención.</p>
+      </section>
+
+      <div id="formBox" hidden={pasoInicial !== "formulario"}>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide" id="tipoEtiqueta" style={tipoInfo ? `color:${tipoInfo.color}` : ""}>{tipoInfo?.titulo ?? ""}</p>
+            <h2 class="text-2xl font-bold">Reportar un problema</h2>
+            <p class="mt-1 text-sm text-slate-600" id="tipoIntro">{tipoInfo?.intro ?? ""}</p>
+          </div>
+          <button type="button" id="btnCambiarTipo" class="text-sm text-brand-700 hover:underline">← Cambiar tipo de solicitud</button>
+        </div>
+
+        <div id="avisoTipo" class="mt-4 rounded-lg border-l-4 p-3 text-sm" hidden={!tipoInfo?.aviso}
+          style={tipoInfo ? `border-color:${tipoInfo.color};background:${tipoInfo.fondo}` : ""}>{tipoInfo?.aviso ?? ""}</div>
 
         <form id="form" class="card mt-5 space-y-4 p-5">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label class="label">Tu nombre *</label>
+              <label class="label">Su nombre *</label>
               <input class="input" id="solicitanteNombre" required minlength="2" />
             </div>
             <div>
-              <label class="label">Email *</label>
+              <label class="label">Correo electrónico *</label>
               <input class="input" id="solicitanteEmail" type="email" required />
             </div>
             <div>
-              <label class="label">Teléfono</label>
+              <label class="label">Teléfono o extensión</label>
               <input class="input" id="solicitanteTelefono" type="tel" />
             </div>
-            <div>
-              <label class="label" for="tipoReporte">¿Qué tipo de problema quieres reportar? *</label>
-              <select class="input" id="tipoReporte" required aria-describedby="tipoReporteAyuda">
-                <option value="">— Selecciona una opción —</option>
-                <option value="general" selected={tipoReporte === "general"}>General</option>
-                <option value="biomedico" selected={tipoReporte === "biomedico"}>Biomédico</option>
-                <option value="tecnologia" selected={tipoReporte === "tecnologia"}>Tecnología</option>
-              </select>
-              <input type="hidden" id="rubro" value={area ?? ""} />
-              <p class="mt-1 text-xs text-slate-500" id="tipoReporteAyuda">General: instalaciones y aires. Biomédico: equipos de atención médica. Tecnología: computadoras, impresoras, teléfonos y redes.</p>
-            </div>
-            <div class="sm:col-span-2" id="rubroGeneralBox" hidden={tipoReporte !== "general"}>
-              <label class="label" for="rubroGeneral">Tipo de problema general <span class="font-normal text-slate-400">(opcional)</span></label>
-              <select class="input" id="rubroGeneral">
+            <input type="hidden" id="tipoReporte" value={tipoReporte} />
+            <input type="hidden" id="rubro" value={area ?? ""} />
+            <div class="sm:col-span-2" id="categoriaBox">
+              <label class="label" for="categoria">¿Qué necesita atender? <span class="font-normal text-slate-400">(opcional)</span></label>
+              <select class="input" id="categoria" data-inicial={categoriaInicial}>
                 <option value="">— No estoy seguro —</option>
-                <option value="aires" selected={areaGeneral === "aires"}>Aire acondicionado</option>
-                <option value="infraestructura" selected={areaGeneral === "infraestructura"}>Infraestructura e instalaciones</option>
-                <option value="equipo_general" selected={areaGeneral === "equipo_general"}>Equipos generales</option>
               </select>
+              <p class="mt-1 text-xs text-slate-500" id="categoriaAyuda">{tipoInfo?.ayudaCategoria ?? ""}</p>
             </div>
             <div class="sm:col-span-2">
               <label class="label">Prioridad</label>
@@ -110,11 +134,11 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           </div>
           <div>
             <label class="label">Asunto *</label>
-            <input class="input" id="asunto" required minlength="3" placeholder="Breve descripción del problema" />
+            <input class="input" id="asunto" required minlength="3" placeholder={tipoInfo?.placeholderAsunto ?? "Breve descripción del problema"} />
           </div>
           <div>
             <label class="label">Descripción detallada *</label>
-            <textarea class="input" id="descripcion" rows="5" required minlength="10" placeholder="¿Qué está fallando? ¿Cuándo empezó? ¿Qué equipo o área se ve afectado?"></textarea>
+            <textarea class="input" id="descripcion" rows="5" required minlength="10" placeholder={tipoInfo?.placeholderDescripcion ?? "¿Qué está fallando? ¿Cuándo empezó? ¿Qué equipo o área se ve afectado?"}></textarea>
           </div>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -127,7 +151,7 @@ const areaGeneral = tipoReporte === "general" ? area : "";
             <div>
               <label class="label">Ubicación <span class="text-slate-400 font-normal">(opcional)</span></label>
               <select class="input" id="ubicacionId">
-                <option value="">— Selecciona primero la sucursal —</option>
+                <option value="">— Seleccione primero la sucursal —</option>
               </select>
             </div>
             <div id="activoBox" class="sm:col-span-2 hidden">
@@ -135,7 +159,7 @@ const areaGeneral = tipoReporte === "general" ? area : "";
               <select class="input" id="activoId">
                 <option value="">— No sé / no está en la lista —</option>
               </select>
-              <p class="mt-1 text-xs text-slate-500">Si el problema es de un equipo, elígelo. Si no aparece, escríbelo en la descripción.</p>
+              <p class="mt-1 text-xs text-slate-500">Si el problema es de un equipo, selecciónelo. Si no aparece, indíquelo en la descripción.</p>
             </div>
             <div class="sm:col-span-2">
               <label class="label">Detalle adicional de ubicación (opcional)</label>
@@ -146,7 +170,7 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           <!-- Fotos del estado actual -->
           <div class="rounded-lg border-l-4 border-blue-300 bg-blue-50 p-3">
             <h3 class="text-sm font-semibold text-slate-900">Fotos del problema <span class="text-slate-400 font-normal">(opcional, recomendado)</span></h3>
-            <p class="mt-1 text-xs text-slate-500">Adjunta fotos del equipo o área. Nos ayudará a diagnosticar más rápido y servirán como evidencia "antes" del trabajo.</p>
+            <p class="mt-1 text-xs text-slate-500">Adjunte fotos del equipo o del área. Ayudan a diagnosticar más rápido y sirven como evidencia «antes» del trabajo.</p>
             <div class="mt-2 flex flex-wrap gap-2">
               <label class="cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white text-brand-700 text-sm font-medium hover:bg-brand-50 border border-brand-200">
                 <input type="file" id="fotoFile" accept="image/*" multiple class="hidden" />
@@ -167,8 +191,8 @@ const areaGeneral = tipoReporte === "general" ? area : "";
       </div>
     </main>
 
-    <script define:vars={{ __encodedScriptVars: encodeInlineScriptVars({ ubJson, equipoInicial }) }}>
-      const { ubJson, equipoInicial } = JSON.parse(decodeURIComponent(__encodedScriptVars));
+    <script define:vars={{ __encodedScriptVars: encodeInlineScriptVars({ ubJson, equipoInicial, tipos: TIPOS_SOPORTE, categorias: CATEGORIAS_SOPORTE, categoriaPorArea: CATEGORIA_POR_AREA }) }}>
+      const { ubJson, equipoInicial, tipos, categorias, categoriaPorArea } = JSON.parse(decodeURIComponent(__encodedScriptVars));
       const allUbs = JSON.parse(ubJson);
       const sucEl = document.getElementById("sucursalId");
       const ubEl = document.getElementById("ubicacionId");
@@ -177,7 +201,7 @@ const areaGeneral = tipoReporte === "general" ? area : "";
         const filtered = sid ? allUbs.filter((u) => u.sucursalId === sid) : [];
         ubEl.innerHTML = sid
           ? '<option value="">— Seleccionar ubicación —</option>'
-          : '<option value="">— Selecciona primero la sucursal —</option>';
+          : '<option value="">— Seleccione primero la sucursal —</option>';
         filtered.forEach((u) => {
           const o = document.createElement("option");
           o.value = u.id;
@@ -192,15 +216,45 @@ const areaGeneral = tipoReporte === "general" ? area : "";
       const actBox = document.getElementById("activoBox");
       const actEl = document.getElementById("activoId");
       const tipoEl = document.getElementById("tipoReporte");
-      const generalEl = document.getElementById("rubroGeneral");
-      const generalBox = document.getElementById("rubroGeneralBox");
+      const catEl = document.getElementById("categoria");
       const tipoDeArea = (area) => ["biomedico", "tecnologia"].includes(area) ? area : "general";
       let permitirEquipoInicial = !!equipoInicial;
+      const categoriaActual = () => (categorias[tipoEl.value] || []).find((c) => c.valor === catEl.value) || null;
+      // Área concreta de General según la categoría; vacío = sin clasificar.
+      const areaGeneral = () => tipoEl.value === "general" ? (categoriaActual()?.area || "") : "";
       function ajustarTipo() {
-        generalBox.hidden = tipoEl.value !== "general";
-        generalEl.disabled = tipoEl.value !== "general";
-        rubroEl.value = tipoEl.value === "general" ? (generalEl.value || "equipo_general") : tipoEl.value;
+        rubroEl.value = tipoEl.value === "general" ? (areaGeneral() || "equipo_general") : tipoEl.value;
       }
+      // Llena la categoría y los textos de guía del tipo elegido.
+      function pintarTipo(categoriaInicial) {
+        const t = tipos[tipoEl.value];
+        catEl.innerHTML = "";
+        const vacia = document.createElement("option");
+        vacia.value = "";
+        vacia.textContent = "— No estoy seguro —";
+        catEl.appendChild(vacia);
+        for (const c of categorias[tipoEl.value] || []) {
+          const o = document.createElement("option");
+          o.value = c.valor;
+          o.textContent = c.etiqueta;
+          catEl.appendChild(o);
+        }
+        catEl.value = categoriaInicial && (categorias[tipoEl.value] || []).some((c) => c.valor === categoriaInicial) ? categoriaInicial : "";
+        if (!t) return;
+        const etiqueta = document.getElementById("tipoEtiqueta");
+        etiqueta.textContent = t.titulo;
+        etiqueta.style.color = t.color;
+        document.getElementById("tipoIntro").textContent = t.intro;
+        document.getElementById("categoriaAyuda").textContent = t.ayudaCategoria;
+        document.getElementById("asunto").placeholder = t.placeholderAsunto;
+        document.getElementById("descripcion").placeholder = t.placeholderDescripcion;
+        const aviso = document.getElementById("avisoTipo");
+        aviso.textContent = t.aviso || "";
+        aviso.hidden = !t.aviso;
+        aviso.style.borderColor = t.color;
+        aviso.style.background = t.fondo;
+      }
+      pintarTipo(catEl.dataset.inicial || "");
       ajustarTipo();
       const OPCION_VACIA = "— No sé / no está en la lista —";
       let consultaEquipos = 0;
@@ -223,7 +277,7 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           if (permitirEquipoInicial && equipoInicial && !equipoInicial.ubicacionId && rubroEl.value === equipoInicial.area) agregarEquipoInicial();
           return;
         }
-        const area = tipoEl.value === "general" ? generalEl.value : rubroEl.value;
+        const area = tipoEl.value === "general" ? areaGeneral() : rubroEl.value;
         const conservaInicial = permitirEquipoInicial && equipoInicial && previo === String(equipoInicial.id)
           && ubicacionId === String(equipoInicial.ubicacionId)
           && sucEl.value === String(equipoInicial.sucursalId)
@@ -262,8 +316,31 @@ const areaGeneral = tipoReporte === "general" ? area : "";
         vaciarEquipos();
         void cargarEquipos();
       };
-      tipoEl.addEventListener("change", cambiarTipo);
-      generalEl.addEventListener("change", cambiarTipo);
+      tipoEl.addEventListener("change", () => { pintarTipo(""); cambiarTipo(); });
+      catEl.addEventListener("change", cambiarTipo);
+
+      // ─── Pantalla de entrada: tres opciones que guían al formulario ───
+      const pasoEleccion = document.getElementById("pasoEleccion");
+      const formBox = document.getElementById("formBox");
+      function elegirTipo(tipo) {
+        if (tipoEl.value !== tipo) {
+          tipoEl.value = tipo;
+          tipoEl.dispatchEvent(new Event("change"));
+        }
+        pasoEleccion.hidden = true;
+        formBox.hidden = false;
+        window.scrollTo?.(0, 0);
+        document.getElementById("solicitanteNombre")?.focus();
+      }
+      for (const b of document.querySelectorAll("[data-tipo-opcion]")) {
+        b.addEventListener("click", () => elegirTipo(b.dataset.tipoOpcion));
+      }
+      // Volver a la entrada conserva lo escrito; el equipo se limpia al elegir otro tipo.
+      document.getElementById("btnCambiarTipo")?.addEventListener("click", () => {
+        formBox.hidden = true;
+        pasoEleccion.hidden = false;
+        window.scrollTo?.(0, 0);
+      });
       // En General sin especialidad elegida, el equipo aporta su área concreta.
       actEl?.addEventListener("change", () => {
         const area = actEl.selectedOptions[0]?.dataset.area || "";
@@ -282,8 +359,11 @@ const areaGeneral = tipoReporte === "general" ? area : "";
       }
       if (equipoInicial) {
         tipoEl.value = tipoDeArea(equipoInicial.area);
-        if (tipoEl.value === "general") generalEl.value = equipoInicial.area;
+        const catInicial = tipoEl.value === "general" ? (categoriaPorArea[equipoInicial.area] || "") : "";
+        pintarTipo(catInicial);
         ajustarTipo();
+        pasoEleccion.hidden = true;
+        formBox.hidden = false;
         sucEl.value = equipoInicial.sucursalId ? String(equipoInicial.sucursalId) : "";
         cargarUbicaciones();
         ubEl.value = equipoInicial.ubicacionId ? String(equipoInicial.ubicacionId) : "";
@@ -329,13 +409,14 @@ const areaGeneral = tipoReporte === "general" ? area : "";
         const v = (id) => document.getElementById(id)?.value?.trim() ?? "";
 
         if (!tipoEl.value) {
-          err.textContent = "Selecciona General, Biomédico o Tecnología.";
+          err.textContent = "Seleccione Mantenimiento general, Biomédico o Tecnología.";
           err.classList.remove("hidden");
-          tipoEl.focus();
+          formBox.hidden = true;
+          pasoEleccion.hidden = false;
           return;
         }
         if (!sucEl?.value) {
-          err.textContent = "La sucursal es obligatoria.";
+          err.textContent = "Seleccione la sucursal.";
           err.classList.remove("hidden");
           return;
         }
@@ -350,7 +431,8 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           solicitanteNombre: v("solicitanteNombre"),
           solicitanteEmail: v("solicitanteEmail"),
           solicitanteTelefono: v("solicitanteTelefono") || null,
-          asunto: v("asunto"),
+          // La categoría queda visible en la bandeja y en los correos del equipo.
+          asunto: categoriaActual() ? `[${categoriaActual().corta}] ${v("asunto")}` : v("asunto"),
           descripcion: v("descripcion"),
           prioridad: v("prioridad"),
           rubro: v("rubro"),
@@ -368,14 +450,14 @@ const areaGeneral = tipoReporte === "general" ? area : "";
           });
         } catch {
           // Sin red el botón quedaba en «Enviando...» y había que recargar y escribir todo otra vez.
-          err.textContent = "No pudimos enviar tu solicitud: revisa tu conexión e inténtalo de nuevo. Lo que escribiste sigue aquí.";
+          err.textContent = "No pudimos enviar su solicitud. Revise su conexión e inténtelo de nuevo; lo que escribió se conserva.";
           err.classList.remove("hidden");
           btn.disabled = false; btn.textContent = "Enviar solicitud";
           return;
         }
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
-          err.textContent = typeof j.error === "string" ? j.error : "No pudimos enviar tu solicitud. Verifica los campos e intenta de nuevo.";
+          err.textContent = typeof j.error === "string" ? j.error : "No pudimos enviar su solicitud. Verifique los campos e inténtelo de nuevo.";
           err.classList.remove("hidden");
           btn.disabled = false; btn.textContent = "Enviar solicitud";
           return;
