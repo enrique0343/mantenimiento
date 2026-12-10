@@ -39,7 +39,7 @@ try {
     const response=await container.renderToResponse(page,{request:c.request,locals:c.locals});
     eq(response.status,200);
     const dom=new JSDOM(await response.text(),{runScripts:'outside-only',url:c.url.href});doms.push(dom);
-    const w=dom.window;let payload,postStatus;const pendientes=[];
+    const w=dom.window;w.scrollTo=()=>{};let payload,postStatus;const pendientes=[];
     w.fetch=async(url,options={})=>{
       if(options.method==='POST') {
         eq(url,'/api/tickets/publico','El origen con ?area= no restringe el destino elegido');
@@ -61,13 +61,34 @@ try {
     return {el,elegir,enviar,pendientes,w};
   }
   const libre=await render('/soporte');
-  eq([...libre.el('tipoReporte').options].filter(o=>o.value).map(o=>o.value),['general','biomedico','tecnologia']);
+  eq([...libre.w.document.querySelectorAll('[data-tipo-opcion]')].map(b=>b.dataset.tipoOpcion),['general','biomedico','tecnologia'],'Entrada con tres opciones');
   eq(libre.el('tipoReporte').value,'');eq(libre.el('tipoReporte').disabled,false);
+  eq(libre.el('pasoEleccion').hidden,false,'Sin tipo se muestra primero la elección');eq(libre.el('formBox').hidden,true);
+  libre.w.document.querySelector('[data-tipo-opcion="tecnologia"]').click();
+  eq(libre.el('formBox').hidden,false,'La opción guía al formulario');eq(libre.el('pasoEleccion').hidden,true);
+  eq(libre.el('tipoReporte').value,'tecnologia');eq(libre.el('rubro').value,'tecnologia');
+  eq(libre.el('tipoEtiqueta').textContent,'Tecnología');
+  ok(libre.el('avisoTipo').textContent.includes('contraseñas'),'Tecnología advierte no escribir contraseñas');
+  eq([...libre.el('categoria').options].filter(o=>o.value).map(o=>o.value),['computadora','impresora','telefono','red','sistema']);
+  libre.el('btnCambiarTipo').click();eq(libre.el('pasoEleccion').hidden,false,'Se puede volver a la elección');
+  libre.w.document.querySelector('[data-tipo-opcion="general"]').click();
+  eq(libre.el('tipoEtiqueta').textContent,'Mantenimiento general');
+  ok([...libre.el('categoria').options].some(o=>o.value==='fontaneria')&&[...libre.el('categoria').options].some(o=>o.value==='electrico'),'General ofrece fontanería y eléctrico');
+  libre.elegir('categoria','fontaneria');eq(libre.el('rubro').value,'infraestructura','Fontanería se recibe en infraestructura');
+  libre.el('sucursalId').value='1';
+  const fontaneria=await libre.enviar();eq(fontaneria.postStatus,201);
+  eq(fontaneria.payload.rubro,'infraestructura');eq(fontaneria.payload.asunto,'[Fontanería] REPORTE FICTICIO','La categoría queda en el asunto');
+  const tiDirecto=await render('/soporte');
+  tiDirecto.w.document.querySelector('[data-tipo-opcion="tecnologia"]').click();tiDirecto.elegir('categoria','impresora');tiDirecto.el('sucursalId').value='1';
+  const impresora=await tiDirecto.enviar();eq(impresora.postStatus,201);eq(impresora.payload.rubro,'tecnologia');eq(impresora.payload.asunto,'[Impresora] REPORTE FICTICIO');
+  const sinTipo=await render('/soporte');sinTipo.el('sucursalId').value='1';await sinTipo.enviar();
+  ok(!sinTipo.el('err').classList.contains('hidden')&&sinTipo.el('pasoEleccion').hidden===false,'Sin tipo no envía y vuelve a la elección');
   for(const area of ['aires','infraestructura','equipo_general','biomedico','tecnologia']) {
     const p=await render(`/soporte?area=${area}&espacio=tecnologia`);
     eq(p.el('tipoReporte').value,['biomedico','tecnologia'].includes(area)?area:'general');
     eq(p.el('tipoReporte').disabled,false,`${area}: el enlace no bloquea el formulario`);
     eq(p.el('rubro').value,area);
+    eq(p.el('formBox').hidden,false,`${area}: un enlace con área abre directamente su formulario`);
   }
   const desdeFicha=await render('/soporte?area=tecnologia&activoId=801',{rol:'admin'});
   eq(desdeFicha.el('activoId').value,'801');
@@ -81,7 +102,7 @@ try {
   const general=await render('/soporte?area=tecnologia');
   general.elegir('tipoReporte','general');general.elegir('sucursalId','1');general.elegir('ubicacionId','1');await tick();
   eq(general.el('rubro').value,'equipo_general','No estoy seguro se recibe como General');
-  eq(general.el('rubroGeneralBox').hidden,false);
+  eq(general.el('categoriaBox').hidden,false);eq(general.el('categoria').value,'','Cambiar de tipo no arrastra la categoría');
   eq([...general.el('activoId').options].filter(o=>o.value).map(o=>Number(o.value)).sort(),[803,804,805]);
   general.elegir('activoId','803');
   const aire=await general.enviar();eq(aire.postStatus,201);eq(aire.payload.rubro,'aires');eq(aire.payload.activoId,803,'El equipo aporta el rubro general preciso');

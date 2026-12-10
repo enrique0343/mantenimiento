@@ -1,6 +1,6 @@
 # Formulario único y derivación de solicitudes
 
-Las personas reportan desde `/soporte` y eligen **General**, **Biomédico** o **Tecnología**. General permite precisar aire acondicionado, infraestructura o equipos generales; si no conocen el subtipo, pueden dejarlo por clasificar. Los ejemplos incluyen teléfonos y redes en Tecnología.
+Las personas reportan desde `/soporte`. La pantalla de entrada muestra tres opciones: **Mantenimiento general** (fontanería, eléctrico, aire acondicionado, infraestructura, mobiliario), **Biomédico** y **Tecnología** (computadoras, impresoras, teléfonos, red, sistemas). Cada opción abre el formulario con su aviso de seguridad, sus ejemplos y su lista de categorías. La categoría es opcional: en General define el área (fontanería y eléctrico se reciben en infraestructura) y en todos los casos queda como prefijo del asunto, por ejemplo `[Impresora] …`. No requiere columnas nuevas. «Cambiar tipo de solicitud» regresa a la entrada sin perder lo escrito.
 
 Un enlace enviado desde una interfaz preselecciona su tipo, pero permite cambiarlo. Elegir otro tipo elimina cualquier equipo incompatible. Si se selecciona un equipo, la solicitud conserva su clasificación real. El formulario público no muestra datos técnicos de red ni personas asignadas.
 
